@@ -460,12 +460,15 @@ pub fn run_compiler<R: Send>(config: Config, f: impl FnOnce(&Compiler) -> R + Se
 
             sess.config = parse_cfg(&sess, config.crate_cfg);
             let is_nightly_build = sess.is_nightly_build();
+            let unstable_target_features = sess.opts.unstable_opts.unstable_target_features;
             let is_crt_static = sess.crt_static(None);
             util::add_configuration(
                 &mut sess.config,
+                &mut sess.unstable_cfg_target_features,
                 &target_config,
                 &sess.early_sess.target,
                 is_nightly_build,
+                unstable_target_features,
                 is_crt_static,
             );
             util::add_target_modifiers(

@@ -27,7 +27,8 @@ pub(crate) fn expand_cfg(
 
     ExpandResult::Ready(match parse_cfg(cx, sp, tts) {
         Ok(cfg) => {
-            let matches_cfg = attr::eval_config_entry(cx.sess, &cfg).as_bool();
+            let matches_cfg =
+                attr::eval_config_entry(cx.sess, Some(cx.ecfg.features), &cfg).as_bool();
 
             MacEager::expr(cx.expr_bool(sp, matches_cfg))
         }

@@ -3836,7 +3836,7 @@ fn add_dynamic_crate(cmd: &mut dyn Linker, sess: &Session, cratepath: &Path) {
 
 fn relevant_lib(sess: &Session, lib: &NativeLib) -> bool {
     match lib.cfg {
-        Some(ref cfg) => eval_config_entry(sess, cfg).as_bool(),
+        Some(ref cfg) => eval_config_entry(sess, None, cfg).as_bool(),
         None => true,
     }
 }

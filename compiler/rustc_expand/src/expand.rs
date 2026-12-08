@@ -2259,9 +2259,9 @@ impl<'a, 'b> InvocationCollector<'a, 'b> {
         }
     }
 
-    fn expand_cfg_true(
+    fn expand_cfg_true<Node: InvocationCollectorNode>(
         &mut self,
-        node: &mut impl InvocationCollectorNode,
+        node: &mut Node,
         attr: ast::Attribute,
         pos: usize,
     ) -> EvalConfigResult {
@@ -2282,7 +2282,11 @@ impl<'a, 'b> InvocationCollector<'a, 'b> {
             return EvalConfigResult::True;
         };
 
-        let res = eval_config_entry(self.cfg().sess, &cfg);
+        // Crate-root attributes use the stable cfg view (matching `pre_configure_attrs`)
+        // to avoid a circular dependency with `#![cfg_attr(..., feature(...))]`.
+        let eval_features =
+            if Node::KIND == AstFragmentKind::Crate { None } else { self.cfg().features };
+        let res = eval_config_entry(self.cfg().sess, eval_features, &cfg);
         if res.as_bool() {
             // A synthetic trace attribute left in AST in place of the original `cfg` attribute.
             // It can later be used by lints or other diagnostics.
@@ -2293,11 +2297,18 @@ impl<'a, 'b> InvocationCollector<'a, 'b> {
         res
     }
 
-    fn expand_cfg_attr(&self, node: &mut impl HasAttrs, attr: &ast::Attribute, pos: usize) {
+    fn expand_cfg_attr<Node: InvocationCollectorNode>(
+        &self,
+        node: &mut Node,
+        attr: &ast::Attribute,
+        pos: usize,
+    ) {
+        let eval_features =
+            if Node::KIND == AstFragmentKind::Crate { None } else { self.cfg().features };
         node.visit_attrs(|attrs| {
             // Repeated `insert` calls is inefficient, but the number of
             // insertions is almost always 0 or 1 in practice.
-            for cfg in self.cfg().expand_cfg_attr(attr, false).into_iter().rev() {
+            for cfg in self.cfg().expand_cfg_attr(attr, false, eval_features).into_iter().rev() {
                 attrs.insert(pos, cfg)
             }
         });

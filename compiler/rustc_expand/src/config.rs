@@ -186,8 +186,16 @@ impl<'a> StripUnconfigured<'a> {
     }
 
     fn process_cfg_attr(&self, attr: &Attribute) -> Vec<Attribute> {
+        self.process_cfg_attr_with_eval_features(attr, self.features)
+    }
+
+    fn process_cfg_attr_with_eval_features(
+        &self,
+        attr: &Attribute,
+        eval_features: Option<&Features>,
+    ) -> Vec<Attribute> {
         if attr.has_name(sym::cfg_attr) {
-            self.expand_cfg_attr(attr, true)
+            self.expand_cfg_attr(attr, true, eval_features)
         } else {
             vec![attr.clone()]
         }
@@ -200,7 +208,12 @@ impl<'a> StripUnconfigured<'a> {
     /// Gives a compiler warning when the `cfg_attr` contains no attributes and
     /// is in the original source file. Gives a compiler error if the syntax of
     /// the attribute is incorrect.
-    pub(crate) fn expand_cfg_attr(&self, cfg_attr: &Attribute, recursive: bool) -> Vec<Attribute> {
+    pub(crate) fn expand_cfg_attr(
+        &self,
+        cfg_attr: &Attribute,
+        recursive: bool,
+        eval_features: Option<&Features>,
+    ) -> Vec<Attribute> {
         let Some((cfg_predicate, expanded_attrs)) = rustc_attr_parsing::parse_cfg_attr(
             cfg_attr,
             self.sess,
@@ -223,7 +236,8 @@ impl<'a> StripUnconfigured<'a> {
             );
         }
 
-        let cfg_eval = attr::eval_config_entry(self.sess, &cfg_predicate).as_bool();
+        let cfg_eval =
+            attr::eval_config_entry(self.sess, eval_features, &cfg_predicate).as_bool();
 
         // A synthetic trace attribute left in AST in place of the original `cfg_attr` attribute.
         // It can later be used by lints or other diagnostics.
@@ -236,12 +250,15 @@ impl<'a> StripUnconfigured<'a> {
         }
 
         if recursive {
-            // We call `process_cfg_attr` recursively in case there's a
+            // We call `process_cfg_attr_with_eval_features` recursively in case there's a
             // `cfg_attr` inside of another `cfg_attr`. E.g.
             //  `#[cfg_attr(false, cfg_attr(true, some_attr))]`.
-            let expanded_attrs = expanded_attrs
-                .into_iter()
-                .flat_map(|item| self.process_cfg_attr(&self.expand_cfg_attr_item(cfg_attr, item)));
+            let expanded_attrs = expanded_attrs.into_iter().flat_map(|item| {
+                self.process_cfg_attr_with_eval_features(
+                    &self.expand_cfg_attr_item(cfg_attr, item),
+                    eval_features,
+                )
+            });
             iter::once(trace_attr).chain(expanded_attrs).collect()
         } else {
             let expanded_attrs =
@@ -346,7 +363,7 @@ impl<'a> StripUnconfigured<'a> {
             return EvalConfigResult::True;
         };
 
-        eval_config_entry(self.sess, &cfg)
+        eval_config_entry(self.sess, self.features, &cfg)
     }
 
     /// If attributes are not allowed on expressions, emit an error for `attr`

@@ -515,6 +515,13 @@ pub struct Session {
     /// going to be enabled in the backend (e.g. for knowing which registers inline asm can use).
     pub rust_target_features: FxIndexSet<Symbol>,
 
+    /// Map of currently enabled unstable *Rust* target features that may appear in
+    /// `cfg(target_feature = "...")` to their required `#![feature(...)]` symbol.
+    /// These are omitted from `self.config` unless `-Zunstable-target-features` is set, and are
+    /// instead enabled per-crate during cfg evaluation when the crate enables the feature (or the
+    /// span allows it via `#[allow_internal_unstable]`).
+    pub unstable_cfg_target_features: FxHashMap<Symbol, Symbol>,
+
     /// The list of backend target features for this session. Not used by Rust itself because the
     /// concrete feature names can be backend-specific. This is basically just a cache so the
     /// backend can compute this list during initialization and later use it during codegen.
@@ -1528,6 +1535,7 @@ pub fn build_session(
         miri_unleashed_features: Lock::new(Default::default()),
         asm_arch,
         rust_target_features: Default::default(),
+        unstable_cfg_target_features: Default::default(),
         backend_target_features,
         cfg_version,
         using_internal_features,

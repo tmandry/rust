@@ -125,7 +125,9 @@ pub(super) fn expand_cfg_select<'cx>(
         ) {
             Ok(mut branches) => {
                 if let Some((cfg_entry, selected_tts, selected_span)) =
-                    branches.pop_first_match(|cfg| attr::eval_config_entry(ecx.sess, cfg))
+                    branches.pop_first_match(|cfg| {
+                        attr::eval_config_entry(ecx.sess, Some(ecx.ecfg.features), cfg)
+                    })
                 {
                     let mac = CfgSelectResult {
                         ecx,

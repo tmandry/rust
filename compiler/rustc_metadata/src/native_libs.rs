@@ -55,7 +55,7 @@ pub(crate) fn collect(tcx: TyCtxt<'_>, LocalCrate: LocalCrate) -> Vec<NativeLib>
 
 pub(crate) fn relevant_lib(sess: &Session, lib: &NativeLib) -> bool {
     match lib.cfg {
-        Some(ref cfg) => eval_config_entry(sess, cfg).as_bool(),
+        Some(ref cfg) => eval_config_entry(sess, None, cfg).as_bool(),
         None => true,
     }
 }

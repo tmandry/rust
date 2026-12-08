@@ -226,11 +226,54 @@ pub(crate) fn parse_name_value(
     Ok(CfgEntry::NameValue { name, value: value.map(|(v, _)| v), span })
 }
 
-pub fn eval_config_entry(sess: &Session, cfg_entry: &CfgEntry) -> EvalConfigResult {
+fn record_target_feature_gate_usage(features: &Features, cfg_entry: &CfgEntry) {
+    match cfg_entry {
+        CfgEntry::All(subs, ..) | CfgEntry::Any(subs, _) => {
+            for sub in subs {
+                record_target_feature_gate_usage(features, sub);
+            }
+        }
+        CfgEntry::Not(sub, _) => record_target_feature_gate_usage(features, sub),
+        CfgEntry::NameValue { name, value: Some(feat), .. } if *name == sym::target_feature => {
+            for (target_feat, stab) in rustc_target::target_features::all_rust_features() {
+                if stab.in_cfg()
+                    && target_feat == feat.as_str()
+                    && let Some(gate) = stab.requires_nightly(/* in_cfg */ true)
+                {
+                    // Record the feature gate as used if the crate enabled it, even if this target
+                    // feature is not active on the current target/CPU or lies in a short-circuited
+                    // branch.
+                    let _ = features.enabled(gate);
+                }
+            }
+        }
+        CfgEntry::Bool(..) | CfgEntry::NameValue { .. } | CfgEntry::Version(..) => {}
+    }
+}
+
+pub fn eval_config_entry(
+    sess: &Session,
+    features: Option<&Features>,
+    cfg_entry: &CfgEntry,
+) -> EvalConfigResult {
+    if sess.is_nightly_build()
+        && let Some(features) = features
+        && !features.enabled_features().is_empty()
+    {
+        record_target_feature_gate_usage(features, cfg_entry);
+    }
+    eval_config_entry_inner(sess, features, cfg_entry)
+}
+
+fn eval_config_entry_inner(
+    sess: &Session,
+    features: Option<&Features>,
+    cfg_entry: &CfgEntry,
+) -> EvalConfigResult {
     match cfg_entry {
         CfgEntry::All(subs, ..) => {
             for sub in subs {
-                let res = eval_config_entry(sess, sub);
+                let res = eval_config_entry_inner(sess, features, sub);
                 if !res.as_bool() {
                     return res;
                 }
@@ -239,7 +282,7 @@ pub fn eval_config_entry(sess: &Session, cfg_entry: &CfgEntry) -> EvalConfigResu
         }
         CfgEntry::Any(subs, _) => {
             for sub in subs {
-                let res = eval_config_entry(sess, sub);
+                let res = eval_config_entry_inner(sess, features, sub);
                 if res.as_bool() {
                     return res;
                 }
@@ -247,7 +290,7 @@ pub fn eval_config_entry(sess: &Session, cfg_entry: &CfgEntry) -> EvalConfigResu
             EvalConfigResult::False { reason: cfg_entry.clone() }
         }
         CfgEntry::Not(sub, _) => {
-            if eval_config_entry(sess, sub).as_bool() {
+            if eval_config_entry_inner(sess, features, sub).as_bool() {
                 EvalConfigResult::False { reason: cfg_entry.clone() }
             } else {
                 EvalConfigResult::True
@@ -260,8 +303,15 @@ pub fn eval_config_entry(sess: &Session, cfg_entry: &CfgEntry) -> EvalConfigResu
                 EvalConfigResult::False { reason: cfg_entry.clone() }
             }
         }
-        CfgEntry::NameValue { name, value, span: _ } => {
+        CfgEntry::NameValue { name, value, span } => {
             if sess.config.contains(&(*name, *value)) {
+                EvalConfigResult::True
+            } else if *name == sym::target_feature
+                && let Some(feat) = *value
+                && let Some(&gate) = sess.unstable_cfg_target_features.get(&feat)
+                && ((sess.is_nightly_build() && features.is_some_and(|f| f.enabled(gate)))
+                    || span.allows_unstable(gate))
+            {
                 EvalConfigResult::True
             } else {
                 EvalConfigResult::False { reason: cfg_entry.clone() }

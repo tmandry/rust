@@ -1,0 +1,26 @@
+warning: function `unused_fn` is never used
+  --> $DIR/cfg-feature-gate-crate-root.rs:18:4
+   |
+LL | fn unused_fn() {}
+   |    ^^^^^^^^^
+   |
+note: the lint level is defined here
+  --> $DIR/cfg-feature-gate-crate-root.rs:15:9
+   |
+LL | #![warn(dead_code)]
+   |         ^^^^^^^^^
+
+error: feature `ermsb_target_feature` is declared but not used
+  --> $DIR/cfg-feature-gate-crate-root.rs:12:12
+   |
+LL | #![feature(ermsb_target_feature)]
+   |            ^^^^^^^^^^^^^^^^^^^^
+   |
+note: the lint level is defined here
+  --> $DIR/cfg-feature-gate-crate-root.rs:14:29
+   |
+LL | #![cfg_attr(without_z, deny(unused_features))]
+   |                             ^^^^^^^^^^^^^^^
+
+error: aborting due to 1 previous error; 1 warning emitted
+

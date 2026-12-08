@@ -136,12 +136,12 @@ impl HirCollector<'_> {
         for attr in hir_attrs.iter() {
             let rustc_attr_ir::Attribute::Parsed(attr) = attr else { continue };
             if let AttributeKind::TargetFeature { features, .. } = attr {
-                for (feature, _) in features {
+                for (feature, span) in features {
                     found_features += 1;
                     cfg_info.current_cfg &= Cfg(CfgEntry::NameValue {
                         name: sym::target_feature,
                         value: Some(*feature),
-                        span: DUMMY_SP,
+                        span: *span,
                     });
                 }
             } else if let AttributeKind::Doc(d) = attr {
@@ -200,7 +200,12 @@ impl HirCollector<'_> {
         // We only look at the `target_feature` attributes as the `cfg` attributes have already been
         // applied at this point, so no need to take them into account again.
         if found_features != 0
-            && !eval_config_entry(&self.tcx.sess, &cfg_info.current_cfg.inner()).as_bool()
+            && !eval_config_entry(
+                &self.tcx.sess,
+                Some(self.tcx.features()),
+                &cfg_info.current_cfg.inner(),
+            )
+            .as_bool()
         {
             return;
         }

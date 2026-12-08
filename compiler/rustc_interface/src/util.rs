@@ -15,6 +15,7 @@ use rustc_codegen_ssa::target_features::rust_target_features;
 use rustc_codegen_ssa::traits::CodegenBackend;
 use rustc_codegen_ssa::{CompiledModules, CrateInfo, TargetConfig};
 use rustc_data_structures::base_n::{CASE_INSENSITIVE, ToBaseN};
+use rustc_data_structures::fx::FxHashMap;
 use rustc_data_structures::jobserver::Proxy;
 use rustc_data_structures::sync;
 use rustc_metadata::{DylibError, EncodedMetadata, load_symbol_from_dylib};
@@ -46,28 +47,37 @@ type MakeBackendFn = fn() -> Box<dyn CodegenBackend>;
 /// is available on the target machine, by querying the `TargetConfig` from the codegen backend.
 pub(crate) fn add_configuration(
     cfg: &mut Cfg,
+    unstable_cfg_target_features: &mut FxHashMap<Symbol, Symbol>,
     target_config: &TargetConfig,
     target: &Target,
     is_nightly_build: bool,
+    unstable_target_features: bool,
     is_crt_static: bool,
 ) {
-    // Add some of the target features to `cfg`.
-    cfg.extend(
-        target
-            .existing_rust_target_features()
-            .iter()
-            .filter_map(|(feature, stab, _)| {
-                if stab.in_cfg()
-                    && (is_nightly_build || stab.requires_nightly(/* in_cfg */ true).is_none())
-                {
-                    Some(Symbol::intern(feature))
+    // Add enabled target features to `cfg` (stable ones unconditionally, and unstable ones either
+    // into `cfg` when `-Zunstable-target-features` is set or into `unstable_cfg_target_features`
+    // for per-crate `#![feature(...)]` opt-in).
+    for &(feature, stab, _) in target.existing_rust_target_features() {
+        if !stab.in_cfg() {
+            continue;
+        }
+        let feature_sym = Symbol::intern(feature);
+        if !target_config.rust_target_features.contains(&feature_sym) {
+            continue;
+        }
+        match stab.requires_nightly(/* in_cfg */ true) {
+            None => {
+                cfg.insert((sym::target_feature, Some(feature_sym)));
+            }
+            Some(gate) => {
+                if is_nightly_build && unstable_target_features {
+                    cfg.insert((sym::target_feature, Some(feature_sym)));
                 } else {
-                    None
+                    unstable_cfg_target_features.insert(feature_sym, gate);
                 }
-            })
-            .filter(|feature| target_config.rust_target_features.contains(&feature))
-            .map(|feature| (sym::target_feature, Some(feature))),
-    );
+            }
+        }
+    }
 
     if target_config.has_reliable_f16 {
         cfg.insert((sym::target_has_reliable_f16, None));
